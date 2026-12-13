@@ -64,6 +64,8 @@ DeepSeek Harness 的任务账本插件。它给会话一份只追加的账本：
 
 想把账本当交付物就提交它；不想就把它加进 `.gitignore`。
 
+账本读写的是**本机**工作目录。DSH 0.3 起工具默认只在本机执行，所以把会话切到远程执行主机时，`cairn_*` 会以 `HOST_UNSUPPORTED` 失败——这是诚实的默认，账本不该一半在远端、一半在本地。
+
 ## 三个不常见但有用的动作
 
 **证据退役**：`cairn_settle({ref:'e-3', verdict:'retire'})`。证据作废时，只靠它支撑的事实自动变 stale，依赖它的结论退回 pending 并升 `evidenceVersion`——不用手工去翻哪条结论会被带倒。
@@ -88,7 +90,7 @@ DeepSeek Harness 的任务账本插件。它给会话一份只追加的账本：
 
 ## 安装
 
-需要 DSH `>= 0.2.2-rc.1 < 0.3.0`。
+需要 DSH `>= 0.2.2-rc.1 < 0.4.0`（0.2.2-rc.5 与 0.3.0-rc.1 都验过接口面）。
 
 ```powershell
 dsh plugin --profile web add <path-to-dsh-makeworld>

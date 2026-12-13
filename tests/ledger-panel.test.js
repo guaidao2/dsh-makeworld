@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { MAX_PANEL_RECORDS, MAX_PANEL_ROWS, mergePanelViews } from '../src/ledger-panel.js'
+import { MAX_PANEL_RECORDS, MAX_PANEL_ROWS, apply as applyPanel, mergePanelViews } from '../src/ledger-panel.js'
 
 const next = {
   initialized: true,
@@ -99,4 +99,16 @@ test('the byte budget counts UTF-8 bytes, not UTF-16 code units', () => {
   const bytes = Buffer.byteLength(JSON.stringify(merged.records.facts), 'utf8')
   assert.ok(bytes <= 130 * 1024, `cjk rows must respect the budget, got ${bytes}`)
   assert.ok(merged.records.facts.length < rows.length)
+})
+
+test('the panel route asks for an admitted owner instead of trusting the default', async () => {
+  const routes = []
+  const ctx = {
+    makeworldLedger: {},
+    effect: (run) => run(),
+    webServer: { register: (route) => { routes.push(route); return () => {} } },
+  }
+  applyPanel(ctx)
+  assert.equal(routes.length, 1)
+  assert.equal(routes[0].auth, 'required', 'a handler that checks peer identity needs an admitted peer')
 })

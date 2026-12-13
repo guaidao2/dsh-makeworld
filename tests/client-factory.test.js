@@ -646,18 +646,18 @@ test('the sync signal stays quiet but visible', async () => {
   assert.match(synced.props.title, /每 4 秒/, 'the full explanation lives in the tooltip')
   assert.match(synced.props['aria-label'], /已同步/, 'the read state stays reachable as text')
   const dot = findAll(synced, 'span').find((node) => node.props.style.borderRadius === '999px')
-  assert.equal(dot.props.style.background, 'var(--dsw-alias-state-success, #30a46c)')
+  assert.equal(dot.props.style.background, 'var(--dsw-alias-state-success-primary, #30a46c)')
 
   const refreshing = render({ status: 'ready', refreshing: true, lastAt: '2026-11-24T15:40:00+08:00' })
   assert.match(textOf(refreshing), /最近写入 15:40/, 'the clock does not flicker while a read is in flight')
   assert.match(refreshing.props['aria-label'], /更新中/)
   const busyDot = findAll(refreshing, 'span').find((node) => node.props.style.borderRadius === '999px')
-  assert.equal(busyDot.props.style.background, 'var(--dsw-alias-state-warn, #f5a524)')
+  assert.equal(busyDot.props.style.background, 'var(--dsw-alias-state-warn-primary, #f5a524)')
 
   const failed = render({ status: 'error', refreshing: false })
   assert.match(failed.props['aria-label'], /同步失败/)
   const failedDot = findAll(failed, 'span').find((node) => node.props.style.borderRadius === '999px')
-  assert.equal(failedDot.props.style.background, 'var(--dsw-alias-state-error, #e5484d)')
+  assert.equal(failedDot.props.style.background, 'var(--dsw-alias-state-error-primary, #e5484d)')
 })
 
 test('the ledger page polls without a control, and the report is fetched only by its tab', async () => {
@@ -1010,4 +1010,39 @@ test('the untouched chips name the slice when the payload capped them', async ()
   const text = textOf(tree)
   assert.match(text, /未触及实体 220/, 'the real count, not the capped list length')
   assert.match(text, /列前 1/, 'and it admits the list is a slice')
+})
+
+test('state colours use the alias families the host actually defines', () => {
+  const { module } = loadClient()
+  const tokens = module.__test.tokens
+  /* Bare --dsw-alias-state-error/warn/success/info never existed in either
+     0.2.2 or 0.3.0: every one of those reads silently fell back to the literal. */
+  for (const key of ['error', 'warn', 'success', 'info']) {
+    assert.match(tokens[key], /^var\(--dsw-alias-state-(error|warn|success|done)-primary, /,
+      `${key} must name a real -primary token`)
+  }
+  assert.notEqual(tokens.info, tokens.text, 'the info ink must stay distinguishable from body text')
+  assert.notEqual(tokens.info, tokens.error, 'info and error must not collapse into one colour')
+})
+
+test('every theme token the page names is defined by the host stylesheet', async (t) => {
+  const { existsSync, readFileSync } = await import('node:fs')
+  const css = [
+    new URL('../refs/deepseek-harness-0.3.0/packages/client/ui-theme/src/styles/design-platform.css', import.meta.url),
+    new URL('../refs/deepseek-harness-0.3.0/packages/client/ui-theme/src/client/index.ts', import.meta.url),
+  ].filter((path) => existsSync(path))
+  if (css.length === 0) {
+    t.skip('the host source snapshot (refs/) is not available here')
+    return
+  }
+  const defined = new Set()
+  for (const path of css) {
+    for (const match of readFileSync(path, 'utf8').matchAll(/(--dsw-[a-z0-9-]+)\s*:/g)) defined.add(match[1])
+  }
+  const source = readFileSync(new URL('../src/client.js', import.meta.url), 'utf8')
+  const used = new Set([...source.matchAll(/var\((--dsw-[a-z0-9-]+)/g)].map((match) => match[1]))
+  const missing = [...used].filter((token) => !defined.has(token))
+  /* A token the host does not define silently falls back to the literal beside
+     it — the exact bug that made every state colour hard-coded for months. */
+  assert.deepEqual(missing, [], `tokens missing from the host theme: ${missing.join(', ')}`)
 })

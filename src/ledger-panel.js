@@ -125,6 +125,9 @@ export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: '/makeworld/ledger',
+    /* Explicit rather than relying on the server default: without an admitted
+       Peer the handler would run with no caller identity to check. */
+    auth: 'required',
     handler: async (req, res, peer) => {
       // Exact routes bypass the Gateway's access checks, so the owner check is
       // ours. It only bites on host builds whose web server admits requests with
