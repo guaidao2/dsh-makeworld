@@ -41,6 +41,8 @@ function loadClient(options = {}) {
     addEventListener: () => {},
     removeEventListener: () => {},
     visibilityState: 'visible',
+    querySelector: (selector) => options.composerSeat === undefined ? null
+      : (selector === '[data-composer-seat]' ? { dataset: {} } : null),
   }
   const sandbox = {
     window: {
@@ -51,6 +53,9 @@ function loadClient(options = {}) {
       removeEventListener: () => {},
     },
     document,
+    ...(options.composerSeat === undefined ? {} : {
+      getComputedStyle: () => ({ position: options.composerSeat }),
+    }),
     console,
     encodeURIComponent,
     decodeURIComponent,
@@ -514,7 +519,15 @@ test('ledger page renders the ready snapshot with every section', async () => {
   assert.match(text, /ev-404/, 'the dangling reference is reported')
   assert.match(text, /i-1 → f-1/, 'reference cycles are reported')
   assert.equal(findAll(tree, 'pre').length, 0, 'nothing on the page is a raw <pre> dump')
-  assert.equal(tree.props['data-conversation-composer-overlay'], '', 'the official composer-overlay opt-in is declared')
+  /* 0.4 removed data-conversation-composer-overlay: the view declares the same
+     layout the official trajectory view uses, so it owns its scroller and sits
+     above the width handles. */
+  assert.equal(tree.props['data-conversation-composer-overlay'], '', 'kept for 0.3 hosts; ignored by 0.4')
+  /* No composer seat is observable in this sandbox, so the page keeps the 0.3
+     layout: full height inside the host's clipped viewArea. */
+  assert.equal(tree.props.style.height, '100%', '0.3 layout fills the host view area')
+  assert.equal(tree.props.style.flex, '1 1 auto')
+  assert.equal(tree.props.style.zIndex, undefined, '0.3 layout leaves handle hiding to the host')
   assert.equal(tree.props.role, 'region')
   assert.equal(tree.props['data-testid'], 'makeworld-ledger')
 })
@@ -1045,4 +1058,49 @@ test('every theme token the page names is defined by the host stylesheet', async
   /* A token the host does not define silently falls back to the literal beside
      it — the exact bug that made every state colour hard-coded for months. */
   assert.deepEqual(missing, [], `tokens missing from the host theme: ${missing.join(', ')}`)
+})
+
+test('with a sticky composer seat (0.4) the view declares the overlay layout itself', async () => {
+  const runtime = hookRuntime()
+  const { module } = loadClient({ react: runtime, composerSeat: 'sticky' })
+  const scope = withFetch(SNAPSHOT)
+  let tree
+  try {
+    tree = await settle(module.__test.LedgerPanel, { sessionId: 's-1' }, runtime)
+  } finally {
+    scope.restore()
+  }
+  assert.equal(tree.props.style.zIndex, 1, 'above the width handles (z-index 0)')
+  assert.equal(tree.props.style.flex, '1 1 0', 'fills the view area as a flex item')
+  assert.equal(tree.props.style.minHeight, 0)
+  assert.equal(tree.props.style.marginTop, '1px')
+  assert.match(tree.props.style.marginBottom, /var\(--dsh-composer-height/, 'extends under the composer by its published height')
+  assert.equal(tree.props.style.height, undefined, 'height:100% is gone: the flex item owns its height')
+  assert.equal(tree.props.style.marginLeft, 'auto', 'still centred in the column')
+})
+
+test('an absolute composer seat (0.3 overlay) keeps the host-driven layout', async () => {
+  const runtime = hookRuntime()
+  const { module } = loadClient({ react: runtime, composerSeat: 'absolute' })
+  const scope = withFetch(SNAPSHOT)
+  let tree
+  try {
+    tree = await settle(module.__test.LedgerPanel, { sessionId: 's-1' }, runtime)
+  } finally {
+    scope.restore()
+  }
+  assert.equal(tree.props.style.height, '100%')
+  assert.equal(tree.props.style.zIndex, undefined)
+  assert.equal(tree.props.style.marginBottom, undefined, 'no negative margin: the host already took the composer out of flow')
+  assert.equal(tree.props['data-conversation-composer-overlay'], '', 'the 0.3 opt-in is still declared')
+})
+
+test('the composer-seat probe is scoped to this view\'s own Conversation', async () => {
+  const { module } = loadClient({ composerSeat: 'sticky' })
+  /* A stale/embedded Conversation scope without a seat must answer "not this
+     one", never fall through to some other Conversation's seat in the page. */
+  const foreignScope = { querySelector: () => null }
+  const foreignRoot = { closest: () => foreignScope }
+  assert.equal(module.__test.composerIsInFlow(foreignRoot), false, 'a scope with no seat is not this view')
+  assert.equal(module.__test.composerIsInFlow(null), true, 'without a root, fall back to the document probe')
 })

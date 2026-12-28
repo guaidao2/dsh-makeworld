@@ -784,15 +784,30 @@ window.__ModuleLoader__.load({
      * colour step is drawn as an outline card (border + radius, no fill).
      */
     const L = {
+      /* 0.4 layout: a View is an ordinary flex item of .viewArea. Extend it under
+         the composer by the published height and rank it above the width handles
+         (z-index 0), so the view owns its scroller and the handles cannot take
+         its clicks. Mirrors ui-trajectory's views.module.css .root. */
       page: {
-        /* One column for the header, the tabs and both tabs' bodies. 1120 matches
-           the platform panel, so switching pages never shifts the left edge. */
+        zIndex: 1, flex: '1 1 0', minHeight: 0,
+        marginTop: '1px', marginBottom: 'calc(-1 * var(--dsh-composer-height, 152px))',
+        marginLeft: 'auto', marginRight: 'auto',
+        maxWidth: '1120px',
+        boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '12px',
+        width: '100%',
+        padding: '16px 20px',
+        overflow: 'hidden',
+        color: C.text, fontSize: '13px', lineHeight: 1.55,
+      },
+
+      /* 0.3 layout: the host already turns .viewArea into a full-height clipped
+         flex box and takes the composer out of flow, so the view fills 100% and
+         must NOT apply the negative margin a second time. */
+      pageLegacy: {
         maxWidth: '1120px', margin: '0 auto',
         boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '12px',
         flex: '1 1 auto', height: '100%', minHeight: 0, width: '100%',
         padding: '16px 20px',
-        /* The shell never scrolls: the header and the tab bar stay put while
-           the active tab's content scrolls underneath them. */
         overflow: 'hidden',
         color: C.text, fontSize: '13px', lineHeight: 1.55,
       },
@@ -1589,25 +1604,50 @@ window.__ModuleLoader__.load({
      * Read-only ledger view: a flat header, two sub-tabs, and every section at
      * the same visual weight in one grid.
      *
-     * Root contract: the `data-conversation-composer-overlay` opt-in.
-     * ui-conversation ships, as product CSS, both
-     *   `.root:has([data-conversation-composer-overlay]) .widthHandle { display:none }`
-     *   `.scrollBody:has([data-conversation-composer-overlay]) > … > .viewArea
-     *      { flex:1 1 0; min-height:0; overflow:hidden }`
-     * and the official precedent for a view that owns its scroller is
-     * ui-trajectory's `TrajectoryView` root. Declaring the attribute here is how
-     * a view tells the host "I scroll myself, do not put resize strips over me".
+     * Root contract (DSH 0.4): a View is a flex item of .viewArea. To own its
+     * scroller and reach under the floating composer, its root carries the same
+     * layout the official trajectory view uses — `z-index:1; flex:1 1 0;
+     * min-height:0; margin-block: 1px calc(-1 * var(--dsh-composer-height,
+     * 152px)); overflow:hidden` (`ui-trajectory`'s views.module.css).
      *
-     * dsh-lingeye predates that attribute and instead injected
-     * `:has([data-lingeye-view]) [data-width-handle] { display:none !important }`
-     * into <head>: a global rule muting a foreign DOM node for every view in the
-     * app, still firing after the host changed the handle's markup. The data
-     * attribute is scoped to this view, is read by the host's own stylesheet,
-     * and disappears with the view.
+     * DSH 0.3 had `data-conversation-composer-overlay` on the root and the host
+     * CSS turned .viewArea into a full-height clipped box with the composer
+     * absolutely positioned. Applying the 0.4 negative margin there would make
+     * the view taller than its clipping box and hide the last row behind the
+     * composer, so the page probes `[data-composer-seat]`'s computed position
+     * (sticky = 0.4 in-flow seat, absolute = 0.3 overlay) and picks L.page or
+     * L.pageLegacy at runtime. The attribute stays for 0.3 and is inert on 0.4.
      */
+    function composerIsInFlow(scopeRoot) {
+      try {
+        if (typeof document === 'undefined') return false
+        /* Scope to this view's own Conversation: an embedded Conversation (the
+           subagent sidebar chat) has its own seat, and the first one in the
+           document is not necessarily ours. */
+        let container = null
+        if (scopeRoot !== null && scopeRoot !== undefined && typeof scopeRoot.closest === 'function') {
+          container = scopeRoot.closest('[data-conversation-scroll]')
+        }
+        if (container === null || container === undefined) {
+          container = typeof document.querySelector === 'function' ? document : null
+        }
+        if (container === null) return false
+        const seat = container.querySelector('[data-composer-seat]')
+        if (seat === null || seat === undefined || typeof getComputedStyle !== 'function') return false
+        return getComputedStyle(seat).position === 'sticky'
+      } catch {
+        return false
+      }
+    }
+
     function LedgerPanel({ sessionId, t, useProjection }) {
       const label = (key, fallback) => (t ? t(key) : (fallback === undefined ? (zh[key] ?? key) : fallback))
       const [tab, setTab] = React.useState('ledger')
+      const rootRef = React.useRef(null)
+      const [flowComposer, setFlowComposer] = React.useState(false)
+      React.useEffect(() => {
+        setFlowComposer(composerIsInFlow(rootRef.current))
+      }, [sessionId])
       const projection = typeof useProjection === 'function' ? useProjection('makeworldLedger') : undefined
       const revision = projection === null || projection === undefined ? 0 : (projection.revision || 0)
       /* undefined = the projection row is absent (no push at all); null = registered but idle. */
@@ -1770,11 +1810,13 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', {
+        ref: rootRef,
         'data-testid': 'makeworld-ledger',
-        /* The official opt-in: DSH hides its width handles for this view and
-           lets the view own its scroller (see the block comment above). */
+        /* 0.3's host CSS keys on this attribute; 0.4 ignores unknown data
+           attributes, so keeping it lets one build serve both lines while
+           L.page carries the 0.4 layout. */
         'data-conversation-composer-overlay': '',
-        style: L.page,
+        style: flowComposer ? L.page : L.pageLegacy,
         role: 'region',
         'aria-label': label('ledger', '账本'),
       },
@@ -2280,7 +2322,7 @@ window.__ModuleLoader__.load({
       /* The colour tokens, so a test can assert the surface ladder by identity. */
       tokens: C,
       LedgerPanel, EnvironmentPanel, McpPanel, FamilyView, RecordTable, FilterBar, FAMILY_TABS, columnsOf, detailFields, CoverageCard, FrontierCard, ReviewCard, GapsCard, HealthCard, ReportCard, SyncBadge, Card, tag,
-      useLiveLedger,
+      useLiveLedger, composerIsInFlow,
     }
     return module.exports
   },

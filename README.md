@@ -90,7 +90,7 @@ DeepSeek Harness 的任务账本插件。它给会话一份只追加的账本：
 
 ## 安装
 
-需要 DSH `>= 0.2.2-rc.1 < 0.4.0`（0.2.2-rc.5 与 0.3.0-rc.1 都验过接口面）。
+需要 DSH `>= 0.2.2-rc.1 < 0.5.0`（0.2.2、0.3.0 与 0.4.0 都验过接口面）。
 
 ```powershell
 dsh plugin --profile web add <path-to-dsh-makeworld>

@@ -85,8 +85,12 @@ test('the dsh range admits 0.3 pre-releases under both semver modes', () => {
   assert.equal(satisfies('0.2.0', RANGE), false, 'older hosts fall outside')
 })
 
-test('the dsh range stops before any 0.4 build', () => {
-  for (const version of ['0.4.0-0', '0.4.0-beta.1', '0.4.0-rc.1', '0.4.0']) {
+test('the dsh range admits 0.4 pre-releases and stops before 0.5', () => {
+  for (const version of ['0.4.0-0', '0.4.0-beta.1', '0.4.0-rc.1', '0.4.0', '0.4.3']) {
+    assert.equal(satisfies(version, RANGE), true, `${version} must satisfy plain semver`)
+    assert.equal(satisfies(version, RANGE, { includePrerelease: true }), true, `${version} must satisfy with pre-releases`)
+  }
+  for (const version of ['0.5.0-0', '0.5.0-rc.1', '0.5.0', '1.0.0']) {
     assert.equal(satisfies(version, RANGE), false, `${version} must be excluded`)
     assert.equal(satisfies(version, RANGE, { includePrerelease: true }), false, `${version} must be excluded with pre-releases`)
   }
